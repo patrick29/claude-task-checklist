@@ -4,11 +4,15 @@ A live task checklist for [Claude Code](https://claude.com/claude-code). It show
 
 *Em português: [veja abaixo](#em-português).*
 
+<img src="docs/subagents.png" width="560" alt="The checklist at 3 of 5 steps: three steps done, and three subagents at work inside the current step.">
+
 ## What it shows
 
 **Bar above the prompt:** the current step, steps done, the action running now, errors, a guess of the time left, subagents at work and how full the context is.
 
 **Checklist** (the Details button, or `/checklist`): a timeline of the steps with the time each one took. Select a step to see the files it changed, the commands it ran, its test results and its errors. Subagents show inside the step that called them.
+
+<img src="docs/step-details.png" width="560" alt="A finished step opened: its test results, the file it changed, the commands it ran, one error and the subagent that reviewed it.">
 
 A toast and a short sound tell you when every step is done.
 
