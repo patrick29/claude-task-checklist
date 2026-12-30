@@ -32,15 +32,21 @@ export type Agent = {
   doing?: string
 }
 
-/** One checklist, from its first step to its last. */
+/** The steps of one request, from the first to the last. */
 export type Run = { startedAt: number; finishedAt?: number; actions: number }
 
-export type PastRun = { steps: number; ms: number; actions: number }
+/** The checklist of one session, as the sessions after it show it. */
+export type PastRun = { since?: number; steps: number; ms: number; actions: number }
 
 declare module 'claude-code' {
   interface PluginState {
     'task-checklist': {
+      /** Steps of the requests before this one, done or left behind. */
+      earlier: Step[]
+      /** Steps of the current request. */
       steps: Step[]
+      /** When the session got its first step; tells its checklist from the past ones. */
+      since: number | null
       run: Run | null
       action: Action | null
       agents: Agent[]

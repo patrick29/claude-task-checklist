@@ -3,7 +3,7 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
 
 import type { Agent, PastRun, Run, Step, StepStatus } from '../types'
 import { describeCall, errorLine, modelName, shorten, testSummary } from './actions'
-import { applyPlan, doneCount, elapsed, formatTime, isComplete, isSlow, mergeSteps, newStep, running, timeLeft } from './steps'
+import { applyPlan, doneCount, elapsed, formatTime, isComplete, isSlow, mergeSteps, newStep, replan, running, timeLeft, workedMs } from './steps'
 import type { PlanCall } from './steps'
 import { stringsFor } from './strings'
 
@@ -11,6 +11,8 @@ const PANE = 'checklist'
 const COMMAND = 'checklist'
 const REDRAW_MS = 20_000
 
+const earlier = atom({ plugin: 'task-checklist', key: 'earlier' } as const, [])
+const since = atom({ plugin: 'task-checklist', key: 'since' } as const, null)
 const steps = atom({ plugin: 'task-checklist', key: 'steps' } as const, [])
 const run = atom({ plugin: 'task-checklist', key: 'run' } as const, null)
 const action = atom({ plugin: 'task-checklist', key: 'action' } as const, null)
@@ -40,6 +42,7 @@ const LOOK = {
   pending: { glyph: '·', bar: 'promptBorder', svg: outline('#8a8a8a', '<circle cx="8" cy="8" r="6.5"/>') },
 } as const
 
+const countActions = (list: Step[]) => list.reduce((n, step) => n + step.actions, 0)
 const working = (list: Agent[]) => list.filter(agent => agent.status === 'working')
 const add = (list: string[], item: string | undefined) => (item && !list.includes(item) ? [...list, item].slice(-30) : list)
 const join = (parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' · ')
@@ -60,9 +63,24 @@ async function syncTicker($: EngineInterface) {
   }
 }
 
+// The checklist of the whole session.
+const readAll = async ($: EngineInterface) => [...(await read($, earlier)), ...(await read($, steps))]
+
+async function replaceSteps($: EngineInterface, next: Step[], isNewRequest: boolean) {
+  const plan = replan(await read($, earlier), await read($, steps), next, isNewRequest, await $.clock.now())
+  if (isNewRequest) {
+    await update($, opened, () => null)
+    await update($, run, () => null)
+  }
+  await update($, earlier, () => plan.earlier)
+  await update($, steps, () => plan.steps)
+  await changeSteps($, list => list)
+}
+
 async function changeSteps($: EngineInterface, change: (list: Step[]) => Step[]) {
   const now = await $.clock.now()
   const list = await update($, steps, before => mergeSteps(before, change(before), now))
+  if (list.length > 0) await update($, since, was => was ?? now)
   const complete = isComplete(list)
   const ended: { run?: Run } = {}
   await update($, run, before => {
@@ -76,11 +94,18 @@ async function changeSteps($: EngineInterface, change: (list: Step[]) => Step[])
   await syncTicker($)
 }
 
-async function announce($: EngineInterface, count: number, { startedAt, finishedAt = startedAt, actions }: Run) {
+async function announce($: EngineInterface, count: number, { startedAt, finishedAt = startedAt }: Run) {
   const ms = finishedAt - startedAt
   $.ui.toast(s.finished(s.steps(count), formatTime(ms)))
   if (hasSound) void $.audio.play({ asset: 'assets/done.wav' }).catch(() => undefined)
-  const kept = await update($, past, list => [{ steps: count, ms, actions }, ...list].slice(0, 5))
+  const all = await readAll($)
+  const own = (await read($, since)) ?? startedAt
+  const session = { since: own, steps: all.length, ms: workedMs(all, finishedAt), actions: countActions(all) }
+  // Read again: another session may have saved its own since.
+  const saved = await $.store.get('past')
+  const others = (Array.isArray(saved) ? (saved as PastRun[]) : []).filter(one => one.since !== own)
+  const kept = [session, ...others].slice(0, 6)
+  await update($, past, () => kept)
   await $.store.set('past', kept)
 }
 
@@ -99,6 +124,10 @@ export const register: Register = (on, options) => {
   hasSound = sound !== false
   // Task ids by step position: TaskUpdate names a task by its id alone.
   let taskIds: string[] = []
+  // True from a prompt until its first list: that list adds to the session's.
+  let isNewRequest = false
+  // A message sent while Claude works belongs to the request under way.
+  let isWorking = false
 
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: COMMAND, description: s.open })
@@ -124,14 +153,16 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // A finished checklist stays on screen until the next prompt.
+  // The steps of a finished request move up; the next ones go below them.
   on('prompt.submit', async ($, e, next) => {
     const list = await read($, steps)
+    if (!isWorking) isNewRequest = true
     if (list.length === 0 || isComplete(list)) {
       taskIds = []
-      await update($, opened, () => null)
       await update($, action, () => null)
-      await update($, agents, working)
+      await update($, agents, team => team.filter(agent => agent.status === 'working' || agent.step !== undefined))
+      await update($, earlier, before => [...before, ...list])
+      await update($, steps, () => [])
       await changeSteps($, () => [])
     }
 
@@ -153,7 +184,7 @@ export const register: Register = (on, options) => {
         actions: 0,
         errors: 0,
       }
-      await update($, agents, list => [...list.filter(one => one.id !== agent.id), agent].slice(-50))
+      await update($, agents, list => [...list.filter(one => one.id !== agent.id), agent].slice(-200))
       await syncTicker($)
     }
 
@@ -165,7 +196,7 @@ export const register: Register = (on, options) => {
     if (e.agentId) {
       await changeAgent($, e.agentId, () => ({ status: 'working', endedAt: undefined }))
       await syncTicker($)
-    }
+    } else isWorking = true
 
     return next(e)
   })
@@ -176,7 +207,7 @@ export const register: Register = (on, options) => {
       const status = e.reason === 'answer' ? 'done' : e.reason === 'aborted' ? 'stopped' : 'failed'
       await changeAgent($, e.agentId, () => ({ status, endedAt, doing: undefined }))
       await syncTicker($)
-    }
+    } else isWorking = false
 
     return next(e)
   })
@@ -196,11 +227,18 @@ export const register: Register = (on, options) => {
     }
 
     if (LIST_TOOLS.includes(e.tool)) {
-      if (e.tool === PLAN) await changeSteps($, list => applyPlan(list, input as PlanCall))
-      if (e.tool === WRAP_UP) await changeSteps($, list => list.map(step => ({ ...step, status: 'completed' })))
+      if (e.tool === PLAN) {
+        const plan = input as PlanCall
+        if (plan.items) await replaceSteps($, applyPlan([], plan), isNewRequest)
+        else await changeSteps($, list => applyPlan(list, plan))
+        isNewRequest = false
+      }
+      // A turn that never touched the list must not check off what an earlier one left.
+      if (e.tool === WRAP_UP && !isNewRequest) await changeSteps($, list => list.map(step => ({ ...step, status: 'completed' })))
       if (e.tool === 'TodoWrite' && Array.isArray(input.todos)) {
         const todos = input.todos as { content: string; status: StepStatus }[]
-        await changeSteps($, () => todos.map(todo => newStep(todo.content, todo.status)))
+        await replaceSteps($, todos.map(todo => newStep(todo.content, todo.status)), isNewRequest)
+        isNewRequest = false
       }
       if (e.tool === 'TaskUpdate') {
         const at = taskIds.indexOf(String(input.taskId))
@@ -230,7 +268,9 @@ export const register: Register = (on, options) => {
     const owner = running(await read($, steps))?.startedAt
     const changeOwner = async (change: (step: Step) => Partial<Step>) => {
       if (owner === undefined) return
-      await update($, steps, list => list.map(step => (step.startedAt === owner ? { ...step, ...change(step) } : step)))
+      const apply = (list: Step[]) => list.map(step => (step.startedAt === owner ? { ...step, ...change(step) } : step))
+      await update($, steps, apply)
+      await update($, earlier, apply)
     }
 
     await update($, action, () => ({ id, text: call.text, isRunning: true }))
@@ -255,30 +295,30 @@ export const register: Register = (on, options) => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const list = await read($, steps)
+    const all = await readAll($)
     const busy = working(await read($, agents))
-    if (e.props.hasSurvey || (list.length === 0 && busy.length === 0)) return next(e)
+    if (e.props.hasSurvey || (all.length === 0 && busy.length === 0)) return next(e)
 
     const { Box, Button, Progress, Text } = $.ui.resolve(e)
     const now = await $.clock.now()
-    const one = await read($, run)
     const doing = await read($, action)
     const percent = await read($, context)
     const step = running(list)
-    const complete = isComplete(list)
+    const complete = isComplete(all)
     const slow = isSlow(list, now)
     const left = timeLeft(list, now)
     const errors = list.reduce((n, { errors }) => n + errors.length, 0)
 
     const label = complete
-      ? s.allDone(formatTime(one ? (elapsed({ startedAt: one.startedAt, endedAt: one.finishedAt }, now) ?? 0) : 0))
+      ? s.allDone(formatTime(workedMs(all, now)))
       : step
         ? shorten(step.label, 60)
-        : list.length > 0
+        : all.length > 0
           ? s.waiting
           : s.agentsOnly
     const progress =
-      list.length > 0
-        ? { value: doneCount(list), max: list.length, valueText: s.progress(doneCount(list), list.length) }
+      all.length > 0
+        ? { value: doneCount(all), max: all.length, valueText: s.progress(doneCount(all), all.length) }
         : {}
 
     return (
@@ -308,17 +348,16 @@ export const register: Register = (on, options) => {
     const { Box, Button, Text } = $.ui.resolve(e)
     // Only these two draw the icons; the other surfaces get a character.
     const Svg = e.surface === 'desktop' || e.surface === 'vscode' ? $.ui.resolve(e).Svg : undefined
-    const list = await read($, steps)
+    const all = await readAll($)
     const team = await read($, agents)
-    const one = await read($, run)
     const doing = await read($, action)
     const percent = await read($, context)
     const open = await read($, opened)
-    // The newest past run is the finished list still on screen.
-    const earlier = (await read($, past)).slice(one?.finishedAt ? 1 : 0)
+    const own = await read($, since)
+    const sessions = (await read($, past)).filter(one => own === null || one.since !== own).slice(0, 5)
     const now = await $.clock.now()
-    const slow = isSlow(list, now)
-    const loose = team.filter(agent => agent.step === undefined || !list.some(step => step.startedAt === agent.step))
+    const slow = isSlow(await read($, steps), now)
+    const loose = team.filter(agent => agent.step === undefined || !all.some(step => step.startedAt === agent.step))
 
     const agentRow = (agent: Agent) => (
       <Box gap="sm" justifyContent="space-between">
@@ -358,7 +397,7 @@ export const register: Register = (on, options) => {
         <Box gap="sm" alignItems="stretch">
           <Box flexDirection="column" alignItems="center" flexShrink={0} width={2}>
             {Svg ? <Svg source={look.svg} alt={s.icon[step.status]} width={16} height={16} /> : <Text>{look.glyph}</Text>}
-            {Svg && i < list.length - 1 && <Box flexGrow={1} width={0.2} backgroundColor="promptBorder" />}
+            {Svg && i < all.length - 1 && <Box flexGrow={1} width={0.2} backgroundColor="promptBorder" />}
           </Box>
           <Box flexDirection="column" flexGrow={1} flexShrink={1} gap="xs" marginBottom="sm" {...frame}>
             <Box gap="sm" justifyContent="space-between">
@@ -403,40 +442,38 @@ export const register: Register = (on, options) => {
 
     return (
       <Box flexDirection="column" gap="md">
-        {list.length === 0 && <Text dimColor>{s.empty}</Text>}
-        {list.length > 0 && (
+        {all.length === 0 && <Text dimColor>{s.empty}</Text>}
+        {all.length > 0 && (
           <Box flexDirection="column" gap="sm">
             <Box justifyContent="space-between" alignItems="center">
               <Text size="heading" weight="semibold">
-                {s.heading(doneCount(list), list.length)}
+                {s.heading(doneCount(all), all.length)}
               </Text>
-              {one && (
-                <Text dimColor tabular>
-                  {formatTime((one.finishedAt ?? now) - one.startedAt)}
-                </Text>
-              )}
+              <Text dimColor tabular>
+                {formatTime(workedMs(all, now))}
+              </Text>
             </Box>
-            <Box gap="xs">
-              {list.map(step => (
+            <Box gap={all.length > 20 ? undefined : 'xs'}>
+              {all.map(step => (
                 <Box flexGrow={1} height={e.surface === 'terminal' ? 1 : 0.3} backgroundColor={LOOK[step.status].bar} />
               ))}
             </Box>
             <Text dimColor size="caption">
-              {join([one !== null && s.actions(one.actions), percent !== null && s.context(percent)])}
+              {join([s.actions(countActions(all)), percent !== null && s.context(percent)])}
             </Text>
           </Box>
         )}
-        <Box flexDirection="column">{list.map(stepRow)}</Box>
+        <Box flexDirection="column">{all.map(stepRow)}</Box>
         {loose.length > 0 && (
           <Box flexDirection="column" gap="sm">
             <Text weight="semibold">{s.agentsTitle}</Text>
             {loose.map(agentRow)}
           </Box>
         )}
-        {earlier.length > 0 && (
+        {sessions.length > 0 && (
           <Box flexDirection="column" gap="xs">
             <Text weight="semibold">{s.past}</Text>
-            {earlier.map(run => (
+            {sessions.map(run => (
               <Text dimColor size="caption">
                 {join([s.took(s.steps(run.steps), formatTime(run.ms)), s.actions(run.actions)])}
               </Text>

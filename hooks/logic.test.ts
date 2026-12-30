@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { describeCall, errorLine, modelName, testSummary } from './actions'
-import { applyPlan, formatTime, isSlow, mergeSteps, newStep, timeLeft } from './steps'
+import { applyPlan, formatTime, isSlow, mergeSteps, newStep, replan, timeLeft } from './steps'
 import { stringsFor } from './strings'
 
 const en = stringsFor('en')
@@ -25,6 +25,27 @@ describe('steps', () => {
     const twice = mergeSteps([old, newStep('a', 'pending')], [newStep('a', 'completed'), newStep('a', 'in_progress')], 9)
     expect(twice[1]).toMatchObject({ startedAt: 9, actions: 0 })
     expect(mergeSteps([old], [newStep('b', 'in_progress')], 9)[0]).toMatchObject({ startedAt: 9, actions: 0 })
+  })
+
+  test('a new request keeps what the ones before did or left', () => {
+    const at = (label: string, status: 'pending' | 'in_progress' | 'completed') => ({ ...newStep(label, status), startedAt: 1, actions: 2 })
+    const before = [at('done', 'completed'), at('log', 'completed'), at('half', 'in_progress'), at('later', 'pending')]
+    const names = (list: { label: string; status: string }[]) => list.map(step => `${step.label}:${step.status}`)
+
+    const fresh = replan([], before, [newStep('new', 'in_progress'), newStep('log', 'pending'), newStep('later', 'pending')], true, 9)
+    expect(names(fresh.earlier)).toEqual(['done:completed', 'log:completed', 'half:pending'])
+    expect(fresh.earlier[2]).toMatchObject({ startedAt: 1, endedAt: 9 })
+    expect(names(fresh.steps)).toEqual(['new:in_progress', 'log:pending', 'later:pending'])
+    expect(fresh.steps[1]!.actions).toBe(0)
+
+    // Taken up again, a step leaves the ones behind.
+    const again = replan(fresh.earlier, [], [newStep('half', 'in_progress')], true, 20)
+    expect(names(again.earlier)).toEqual(['done:completed', 'log:completed'])
+    expect(again.steps[0]).toMatchObject({ startedAt: 20, actions: 2 })
+
+    // Within one request, a step that leaves the plan was given up.
+    const same = replan([], before, [newStep('new', 'pending')], false, 9)
+    expect(names(same.earlier)).toEqual(['done:completed', 'log:completed'])
   })
 
   test('time left and slowness come from the finished steps', () => {

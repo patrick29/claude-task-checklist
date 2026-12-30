@@ -66,8 +66,35 @@ export function mergeSteps(before: Step[], after: Step[], now: number): Step[] {
   })
 }
 
+// A rewritten list, with what the session must not forget. Done steps stay. Those
+// left unfinished stay too when a new request brings its own list; within one
+// request, a step that leaves the plan was given up.
+export function replan(earlier: Step[], steps: Step[], next: Step[], isNewRequest: boolean, now: number) {
+  const old = [
+    ...(isNewRequest ? earlier.map(step => ({ step, isEarlier: true })) : []),
+    ...steps.map(step => ({ step, isEarlier: false })),
+  ]
+  const isListed = ({ label }: Step, status?: StepStatus) =>
+    next.some(step => step.label === label && (status === undefined || step.status === status))
+  const stays = (step: Step) =>
+    step.status === 'completed' ? !isListed(step, isNewRequest ? 'completed' : undefined) : isNewRequest && !isListed(step)
+
+  const kept = old.filter(({ step }) => stays(step)).map(({ step }) => leaveBehind(step, now))
+  // A step taken up again counts its time from now on.
+  const again = old
+    .filter(({ step }) => !stays(step))
+    .map(({ step, isEarlier }) => (isEarlier && step.status !== 'completed' ? { ...step, startedAt: undefined, endedAt: undefined } : step))
+
+  return { earlier: isNewRequest ? kept : [...earlier, ...kept], steps: mergeSteps(again, next, now) }
+}
+
+const leaveBehind = (step: Step, now: number): Step =>
+  step.status === 'in_progress' ? { ...step, status: 'pending', endedAt: now } : step
+
 export const elapsed = (x: { startedAt?: number; endedAt?: number }, now: number) =>
   x.startedAt === undefined ? undefined : Math.max(0, (x.endedAt ?? now) - x.startedAt)
+
+export const workedMs = (steps: Step[], now: number) => steps.reduce((sum, step) => sum + (elapsed(step, now) ?? 0), 0)
 
 function usualMs(steps: Step[]): number | undefined {
   const times = steps.filter(step => step.endedAt !== undefined).map(step => elapsed(step, 0)!)

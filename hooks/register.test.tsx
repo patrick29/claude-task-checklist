@@ -12,6 +12,7 @@ function engine($: any, on: any) {
   on('tool.call', () => answer.next)
   on('agent.spawn', () => ({ model: 'claude-haiku-5-5', agentId: 'sub' }))
   on('turn.complete', (_: any, e: any) => ({ text: e.answer }))
+  on('turn.start', (_: any, e: any) => e)
   on('prompt.submit', (_: any, e: any) => ({ text: e.text }))
   on('audio.play', () => ({ value: undefined }))
   on('ui.invalidate', () => ({ value: undefined }))
@@ -98,7 +99,7 @@ test('TaskCreate and TaskUpdate keep a list too', async ($, on) => {
   await pane.unmount()
 })
 
-test('the end is told once, and the next prompt clears the list', async ($, on) => {
+test('the end is told once, and the list outlives the next prompt', async ($, on) => {
   const { call, clock, plan, says, toasts, view } = engine($, on)
   await plan({ items: [{ content: 'Only', status: 'in_progress' }] })
   await clock.advance(65_000)
@@ -107,8 +108,11 @@ test('the end is told once, and the next prompt clears the list', async ($, on) 
   expect(toasts).toEqual(['1 step done in 1m 5s'])
   await $.prompt.submit({ text: 'hi' } as never)
   const bar = await view('AbovePrompt')
-  expect(await says(bar, /./)).toBe('engine')
+  expect(await says(bar, /All done/)).toBe('All done in 1m 5s 1 of 1')
   await bar.unmount()
+  const pane = await view('Pane')
+  expect(await says(pane, /1 of 1/)).toBe('1 of 1 step')
+  await pane.unmount()
 })
 
 test('Details opens the checklist anew, even when it is already open', async ($, on) => {
@@ -140,4 +144,36 @@ test('/checklist opens the checklist', async ($, on) => {
   })
   await $.command.run({ command: 'checklist', args: '' } as never)
   expect(calls).toEqual(['checklist'])
+})
+
+test('one checklist holds every request of the session', async ($, on) => {
+  const { call, plan, says, view } = engine($, on)
+  const item = (content: string, status: string) => ({ content, status })
+  await plan({ items: [item('One', 'in_progress'), item('Two', 'pending')] })
+  await plan({ advance: true })
+  // Stopped halfway: the next request must not check off or lose step two.
+  await $.prompt.submit({ text: 'something else' } as never)
+  await call('mcp__ccd_turn__wrap_up', { recap: 'x' })
+  await $.prompt.submit({ text: 'a third thing' } as never)
+  await plan({ items: [item('Three', 'in_progress')] })
+  await call('mcp__ccd_turn__wrap_up', { recap: 'x' })
+
+  const pane = await view('Pane')
+  expect(await says(pane, /of 3/)).toBe('2 of 3 steps')
+  await pane.unmount()
+  const bar = await view('AbovePrompt')
+  expect(await says(bar, /on hold/)).toBe('Checklist on hold 2 of 3')
+  await bar.unmount()
+})
+
+test('a message sent while Claude works keeps the request going', async ($, on) => {
+  const { call, plan, says, view } = engine($, on)
+  await $.turn.start({ turnId: 't' } as never)
+  await plan({ items: [{ content: 'One', status: 'in_progress' }] })
+  await $.prompt.submit({ text: 'and hurry' } as never)
+  await call('mcp__ccd_turn__wrap_up', { recap: 'x' })
+  await $.turn.complete({ reason: 'answer', answer: '', durationMs: 1, isAborted: false, turnId: 't' } as never)
+  const pane = await view('Pane')
+  expect(await says(pane, /of 1/)).toBe('1 of 1 step')
+  await pane.unmount()
 })
