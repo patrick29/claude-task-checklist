@@ -110,3 +110,34 @@ test('the end is told once, and the next prompt clears the list', async ($, on) 
   expect(await says(bar, /./)).toBe('engine')
   await bar.unmount()
 })
+
+test('Details opens the checklist anew, even when it is already open', async ($, on) => {
+  const { plan, view } = engine($, on)
+  const calls: string[] = []
+  on('ui.close', (_: any, e: any) => {
+    calls.push(`close ${e.id}`)
+    return { value: undefined }
+  })
+  on('ui.open', (_: any, e: any) => {
+    calls.push(`open ${e.id}`)
+    return { value: { isPlaced: true } }
+  })
+  await plan({ items: [{ content: 'Read', status: 'in_progress' }] })
+  const bar = await view('AbovePrompt')
+  await bar.press({ key: 'details' })
+  await bar.press({ key: 'details' })
+  expect(calls).toEqual(['close checklist', 'open checklist', 'close checklist', 'open checklist'])
+  await bar.unmount()
+})
+
+test('/task-checklist opens the checklist', async ($, on) => {
+  engine($, on)
+  const calls: string[] = []
+  on('ui.close', () => ({ value: undefined }))
+  on('ui.open', (_: any, e: any) => {
+    calls.push(e.id)
+    return { value: { isPlaced: true } }
+  })
+  await $.command.run({ command: 'task-checklist', args: '' } as never)
+  expect(calls).toEqual(['checklist'])
+})

@@ -51,14 +51,18 @@ export function describeCall(tool: string, input: Record<string, unknown>, s: St
   return { text: /^[0-9a-f-]{36}$/.test(mcp[1]!) ? name! : `${name} (${server})` }
 }
 
-// "Exit code 1" alone says nothing, so the line after it stands for the error.
+const FAILED = /^(?:[✖✗✘×]|not ok\b|FAIL|\w*Error:)/
+// Nothing about the error: the exit code, and what a test run prints around its failures.
+const NOISE = /^(?:Exit code \d+$|[✔✓▶ℹ#]|ok \d|PASS\b|TAP version)/
+
+// The line that names a failure, else the first one that is not noise.
 export function errorLine(text: string, s: Strings): string {
   const lines = text
     .replace(/<\/?[a-z_]+>/g, '')
     .split('\n')
     .map(line => line.trim())
     .filter(Boolean)
-  return shorten(lines.find(line => !/^Exit code \d+$/.test(line)) ?? lines[0] ?? s.unknownError, 100)
+  return shorten(lines.find(line => FAILED.test(line)) ?? lines.find(line => !NOISE.test(line)) ?? lines[0] ?? s.unknownError, 100)
 }
 
 // The line where jest and vitest, then pytest, sum up a run.

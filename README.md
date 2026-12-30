@@ -1,18 +1,18 @@
 # claude-task-checklist
 
-A live task checklist for [Claude Code](https://claude.com/claude-code). It shows how far Claude is, what it is doing now, and what happened in each step.
+A Claude Code plugin that adds a live task checklist and a progress bar to [Claude Code](https://claude.com/claude-code). It shows how far Claude is, what it is doing now, and what happened in each step.
 
 *Em português: [veja abaixo](#em-português).*
 
-<img src="docs/subagents.png" width="560" alt="The checklist at 3 of 5 steps: three steps done, and three subagents at work inside the current step.">
+![The checklist at 3 of 5 steps: three steps done, and three subagents at work inside the current step.](docs/subagents.png)
 
 ## What it shows
 
-**Bar above the prompt:** the current step, steps done, the action running now, errors, a guess of the time left, subagents at work and how full the context is.
+**Progress bar above the prompt:** the current step, steps done, the action running now, errors, a guess of the time left, subagents at work and how full the context is.
 
-**Checklist** (the Details button, or `/checklist`): a timeline of the steps with the time each one took. Select a step to see the files it changed, the commands it ran, its test results and its errors. Subagents show inside the step that called them.
+**Checklist** (the Details button, or `/task-checklist`): a timeline of the steps with the time each one took. Select a step to see the files it changed, the commands it ran, its test results and its errors. Subagents show inside the step that called them.
 
-<img src="docs/step-details.png" width="560" alt="A finished step opened: its test results, the file it changed, the commands it ran, one error and the subagent that reviewed it.">
+![A finished step opened: its test results, the file it changed, the commands it ran, one error and the subagent that reviewed it.](docs/step-details.png)
 
 A toast and a short sound tell you when every step is done.
 
@@ -49,9 +49,23 @@ claude plugin test .
 
 ## Em português
 
-Um checklist ao vivo das tarefas do Claude Code. A barra acima do prompt mostra a etapa atual, a ação em curso, os erros e os subagentes. O botão Detalhes, ou `/checklist`, abre a linha do tempo com os arquivos, comandos e erros de cada etapa.
+Um plugin para o Claude Code que mostra um checklist ao vivo das tarefas e uma barra de progresso.
 
-Instale com o comando acima e escolha `pt-BR` na opção `language`.
+**Barra de progresso acima do prompt:** a etapa atual, as etapas prontas, a ação em curso, os erros, uma estimativa do tempo que falta, os subagentes em trabalho e o uso do contexto.
+
+**Checklist** (o botão Detalhes, ou `/task-checklist`): a linha do tempo das etapas, com a duração de cada uma. Selecione uma etapa para ver os arquivos alterados, os comandos, o resultado dos testes e os erros. Os subagentes aparecem dentro da etapa que os chamou.
+
+Um aviso e um som curto informam quando todas as etapas terminam.
+
+Para instalar, use este comando em uma sessão do Claude Code no terminal:
+
+```
+/plugin install task-checklist --marketplace patrick29/claude-task-checklist
+```
+
+Depois, escolha `pt-BR` na opção `language`. Para desligar o som, mude `sound` para `false`.
+
+O plugin lê a lista de tarefas que o Claude já mantém. Tudo fica na sua máquina: ele não faz chamadas de rede.
 
 ## Credits
 

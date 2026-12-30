@@ -8,6 +8,7 @@ import type { PlanCall } from './steps'
 import { stringsFor } from './strings'
 
 const PANE = 'checklist'
+const COMMAND = 'task-checklist'
 const REDRAW_MS = 20_000
 
 const steps = atom({ plugin: 'task-checklist', key: 'steps' } as const, [])
@@ -86,6 +87,12 @@ async function announce($: EngineInterface, count: number, { startedAt, finished
 const changeAgent = ($: EngineInterface, id: string, change: (agent: Agent) => Partial<Agent>) =>
   update($, agents, list => list.map(agent => (agent.id === id ? { ...agent, ...change(agent) } : agent)))
 
+// Opening an open pane only retitles it, so one left in a hidden side panel would stay hidden.
+async function showPane($: EngineInterface) {
+  await $.ui.close({ id: PANE })
+  await $.ui.open({ id: PANE, title: s.title })
+}
+
 export const register: Register = (on, options) => {
   const { language, sound } = (options ?? {}) as { language?: string; sound?: boolean }
   s = stringsFor(language)
@@ -94,7 +101,7 @@ export const register: Register = (on, options) => {
   let taskIds: string[] = []
 
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'checklist', description: s.open })
+    await $.command.register({ name: COMMAND, description: s.open })
     const kept = await $.store.get('past')
     if (Array.isArray(kept)) await update($, past, () => kept as PastRun[])
     await syncTicker($)
@@ -102,8 +109,8 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  on('command.run', { command: 'checklist' }, async $ => {
-    await $.ui.open({ id: PANE, title: s.title })
+  on('command.run', { command: COMMAND }, async $ => {
+    await showPane($)
 
     return { text: s.opened }
   })
@@ -291,7 +298,7 @@ export const register: Register = (on, options) => {
               ])}
             </Text>
           </Box>
-          <Button key="details" label={s.details} onPress={() => $.ui.open({ id: PANE, title: s.title })} />
+          <Button key="details" label={s.details} onPress={() => showPane($)} />
         </Box>
       </Box>
     )
