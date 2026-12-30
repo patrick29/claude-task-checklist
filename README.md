@@ -10,7 +10,7 @@ A Claude Code plugin that adds a live task checklist and a progress bar to [Clau
 
 **Progress bar above the prompt:** the current step, steps done, the action running now, errors, a guess of the time left, subagents at work and how full the context is.
 
-**Checklist** (the Details button, or `/task-checklist`): a timeline of the steps with the time each one took. Select a step to see the files it changed, the commands it ran, its test results and its errors. Subagents show inside the step that called them.
+**Checklist** (the Details button, or `/checklist`): a timeline of the steps with the time each one took. Select a step to see the files it changed, the commands it ran, its test results and its errors. Subagents show inside the step that called them.
 
 ![A finished step opened: its test results, the file it changed, the commands it ran, one error and the subagent that reviewed it.](docs/step-details.png)
 
@@ -53,7 +53,7 @@ Um plugin para o Claude Code que mostra um checklist ao vivo das tarefas e uma b
 
 **Barra de progresso acima do prompt:** a etapa atual, as etapas prontas, a ação em curso, os erros, uma estimativa do tempo que falta, os subagentes em trabalho e o uso do contexto.
 
-**Checklist** (o botão Detalhes, ou `/task-checklist`): a linha do tempo das etapas, com a duração de cada uma. Selecione uma etapa para ver os arquivos alterados, os comandos, o resultado dos testes e os erros. Os subagentes aparecem dentro da etapa que os chamou.
+**Checklist** (o botão Detalhes, ou `/checklist`): a linha do tempo das etapas, com a duração de cada uma. Selecione uma etapa para ver os arquivos alterados, os comandos, o resultado dos testes e os erros. Os subagentes aparecem dentro da etapa que os chamou.
 
 Um aviso e um som curto informam quando todas as etapas terminam.
 

@@ -130,7 +130,7 @@ test('Details opens the checklist anew, even when it is already open', async ($,
   await bar.unmount()
 })
 
-test('/task-checklist opens the checklist', async ($, on) => {
+test('/checklist opens the checklist', async ($, on) => {
   engine($, on)
   const calls: string[] = []
   on('ui.close', () => ({ value: undefined }))
@@ -138,6 +138,6 @@ test('/task-checklist opens the checklist', async ($, on) => {
     calls.push(e.id)
     return { value: { isPlaced: true } }
   })
-  await $.command.run({ command: 'task-checklist', args: '' } as never)
+  await $.command.run({ command: 'checklist', args: '' } as never)
   expect(calls).toEqual(['checklist'])
 })

@@ -8,7 +8,7 @@ import type { PlanCall } from './steps'
 import { stringsFor } from './strings'
 
 const PANE = 'checklist'
-const COMMAND = 'task-checklist'
+const COMMAND = 'checklist'
 const REDRAW_MS = 20_000
 
 const steps = atom({ plugin: 'task-checklist', key: 'steps' } as const, [])
