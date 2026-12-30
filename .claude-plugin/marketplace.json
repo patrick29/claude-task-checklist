@@ -1,0 +1,6 @@
+{
+  "name": "task-checklist",
+  "description": "Live task checklist for Claude Code",
+  "owner": { "name": "patrick29" },
+  "plugins": [{ "name": "task-checklist", "source": "./" }]
+}

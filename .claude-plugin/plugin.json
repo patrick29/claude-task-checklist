@@ -1,0 +1,26 @@
+{
+  "name": "task-checklist",
+  "version": "0.1.0",
+  "description": "Live task checklist for Claude Code: a progress bar above the prompt and a timeline with the files, commands, errors and subagents of each step",
+  "author": { "name": "patrick29", "url": "https://github.com/patrick29" },
+  "homepage": "https://github.com/patrick29/claude-task-checklist",
+  "repository": "https://github.com/patrick29/claude-task-checklist",
+  "license": "MIT",
+  "keywords": ["claude-code", "checklist", "progress", "todo", "subagents"],
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "language": {
+      "type": "string",
+      "title": "Language",
+      "description": "Language of the bar and the checklist",
+      "default": "en",
+      "options": ["en", "pt-BR"]
+    },
+    "sound": {
+      "type": "boolean",
+      "title": "Sound when done",
+      "description": "Play a short sound when every step is done",
+      "default": true
+    }
+  }
+}
